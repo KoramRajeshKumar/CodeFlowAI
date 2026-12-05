@@ -1,25 +1,54 @@
 {
   "expo": {
-    "name": "CodeFlowAI",
-    "slug": "CodeFlowAI",
+    "name": "CodeFlow AI",
+    "slug": "codeflow-ai",
     "version": "1.0.0",
+    "scheme": "codeflowai",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow CodeFlow AI to read program screenshots from your gallery.",
+          "cameraPermission": "Allow CodeFlow AI to capture photos of programs with your camera."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "package": "com.codeflowai.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c09bc61b-1a71-4bfd-b7c5-1a4a4d41e60d"
+      }
+    },
+    "owner": "rajesh.kumar_koram"
   }
 }
