@@ -26,3 +26,15 @@ AI-powered programming companion for engineering students built with **React Nat
    ```bash
    npx expo start
    ```
+## 📱 Download CodeFlowAI
+
+Want to use CodeFlowAI on your Android device?
+
+**[⬇️ Download CodeFlowAI for Android](https://expo.dev/accounts/rajesh.kumar_koram/projects/codeflow-ai/builds/5003cdc7-34cd-420e-bcac-4e784b739160)**
+
+### Installation Instructions
+1. Download the APK file.
+2. Open the downloaded file.
+3. Allow installation from this source if prompted.
+4. Install and launch CodeFlowAI.
+5. Register using your email address.
