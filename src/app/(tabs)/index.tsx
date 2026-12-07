@@ -26,6 +26,7 @@ import { extractCodeFromImage } from '@/services/ocrService';
 import { useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing, Typography } from '@/theme/tokens';
 import { ExecutionResult, SupportedLanguage } from '@/types/analysis';
+import { showAlert, showConfirm } from '@/utils/alert';
 
 export default function EditorScreen() {
   const { colors } = useTheme();
@@ -45,6 +46,7 @@ export default function EditorScreen() {
   );
   const [isAnalysing, setIsAnalysing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const extractPromptLabel = (src: string): string => {
     const match = src.match(
@@ -115,17 +117,16 @@ export default function EditorScreen() {
 
   const handleClear = () => {
     if (!code.trim()) return;
-    Alert.alert('Clear Code?', 'This will erase the current editor content.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: () => {
-          setCode('');
-          setExecution(null);
-        },
+    showConfirm(
+      'Clear Code?',
+      'This will erase the current editor content.',
+      () => {
+        setCode('');
+        setExecution(null);
+        setErrorBanner(null);
       },
-    ]);
+      'Clear'
+    );
   };
 
   const runFullAnalysis = async (
@@ -133,6 +134,7 @@ export default function EditorScreen() {
     targetCode: string,
     targetStdin: string
   ) => {
+    setErrorBanner(null);
     setIsAnalysing(true);
     setStatusMessage('Executing program...');
     try {
@@ -172,7 +174,8 @@ export default function EditorScreen() {
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to analyse program.';
-      Alert.alert('Analysis Error', msg);
+      setErrorBanner(msg);
+      showAlert('Analysis Error', msg);
     } finally {
       setIsAnalysing(false);
       setStatusMessage(null);
@@ -180,6 +183,7 @@ export default function EditorScreen() {
   };
 
   const executeWithStdin = async (inputVal: string) => {
+    setErrorBanner(null);
     setAwaitingInput(false);
     setIsRunning(true);
     try {
@@ -189,15 +193,17 @@ export default function EditorScreen() {
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Code execution failed.';
-      Alert.alert('Execution Error', msg);
+      setErrorBanner(msg);
+      showAlert('Execution Error', msg);
     } finally {
       setIsRunning(false);
     }
   };
 
   const handleRun = async () => {
+    setErrorBanner(null);
     if (!code.trim()) {
-      Alert.alert('Empty Code', 'Please write or paste a program first.');
+      showAlert('Empty Code', 'Please write or paste a program first.');
       return;
     }
 
@@ -214,8 +220,9 @@ export default function EditorScreen() {
   };
 
   const handleAnalyse = async () => {
+    setErrorBanner(null);
     if (!code.trim()) {
-      Alert.alert('Empty Code', 'Please write or paste a program first.');
+      showAlert('Empty Code', 'Please write or paste a program first.');
       return;
     }
 
@@ -430,6 +437,45 @@ export default function EditorScreen() {
               <Text style={[Typography.caption, { color: colors.primary }]}>
                 {statusMessage}
               </Text>
+            </View>
+          )}
+
+          {awaitingInput && !statusMessage && (
+            <View
+              style={[
+                styles.statusBanner,
+                {
+                  backgroundColor: colors.primarySoft,
+                  borderColor: colors.primary,
+                },
+              ]}
+            >
+              <Ionicons name="terminal-outline" size={16} color={colors.primary} />
+              <Text style={[Typography.caption, { color: colors.primary }]}>
+                Waiting for your input in the Terminal below...
+              </Text>
+            </View>
+          )}
+
+          {errorBanner && (
+            <View
+              style={[
+                styles.statusBanner,
+                {
+                  backgroundColor: colors.errorSoft,
+                  borderColor: colors.error,
+                  justifyContent: 'space-between',
+                },
+              ]}
+            >
+              <Text
+                style={[Typography.caption, { color: colors.error, flex: 1 }]}
+              >
+                {errorBanner}
+              </Text>
+              <Pressable onPress={() => setErrorBanner(null)} hitSlop={8}>
+                <Ionicons name="close" size={16} color={colors.error} />
+              </Pressable>
             </View>
           )}
 

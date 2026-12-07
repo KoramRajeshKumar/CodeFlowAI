@@ -3,7 +3,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,10 +16,10 @@ import Svg, {
   Rect,
   Text as SvgText,
 } from 'react-native-svg';
-import { captureRef } from 'react-native-view-shot';
 import { useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing, Typography } from '@/theme/tokens';
 import { FlowchartData } from '@/types/analysis';
+import { showAlert } from '@/utils/alert';
 import {
   buildFlowchartPdfHtml,
   computeFlowchartLayout,
@@ -65,9 +65,41 @@ export function FlowchartViewer({ flowchart, title }: FlowchartViewerProps) {
   const handleZoomReset = () => setZoom(1);
 
   const handleExportPng = async () => {
-    if (!svgContainerRef.current) return;
     setExporting('png');
     try {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const html = buildFlowchartPdfHtml(layout, title);
+        const svgMatch = html.match(/<svg[\s\S]*?<\/svg>/i);
+        if (!svgMatch) throw new Error('SVG markup missing.');
+        const svgBlob = new Blob([svgMatch[0]], {
+          type: 'image/svg+xml;charset=utf-8',
+        });
+        const url = URL.createObjectURL(svgBlob);
+        const img = new window.Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = layout.width * 2;
+          canvas.height = layout.height * 2;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const pngUrl = canvas.toDataURL('image/png');
+            const a = document.createElement('a');
+            a.href = pngUrl;
+            a.download = `${title.replace(/[^a-z0-9]/gi, '_') || 'flowchart'}.png`;
+            a.click();
+          }
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+        return;
+      }
+
+      if (!svgContainerRef.current) return;
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { captureRef } = require('react-native-view-shot') as typeof import('react-native-view-shot');
       const uri = await captureRef(svgContainerRef, {
         format: 'png',
         quality: 1,
@@ -79,10 +111,10 @@ export function FlowchartViewer({ flowchart, title }: FlowchartViewerProps) {
           dialogTitle: `${title} Flowchart (PNG)`,
         });
       } else {
-        Alert.alert('Saved PNG', `Flowchart saved to: ${uri}`);
+        showAlert('Saved PNG', `Flowchart saved to: ${uri}`);
       }
     } catch (err) {
-      Alert.alert(
+      showAlert(
         'PNG Export Failed',
         err instanceof Error ? err.message : 'Could not export PNG.'
       );
@@ -95,6 +127,10 @@ export function FlowchartViewer({ flowchart, title }: FlowchartViewerProps) {
     setExporting('pdf');
     try {
       const html = buildFlowchartPdfHtml(layout, title);
+      if (Platform.OS === 'web') {
+        await Print.printAsync({ html });
+        return;
+      }
       const { uri } = await Print.printToFileAsync({ html });
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
@@ -102,10 +138,10 @@ export function FlowchartViewer({ flowchart, title }: FlowchartViewerProps) {
           dialogTitle: `${title} Flowchart (PDF)`,
         });
       } else {
-        Alert.alert('Saved PDF', `Flowchart saved to: ${uri}`);
+        showAlert('Saved PDF', `Flowchart saved to: ${uri}`);
       }
     } catch (err) {
-      Alert.alert(
+      showAlert(
         'PDF Export Failed',
         err instanceof Error ? err.message : 'Could not export PDF.'
       );
