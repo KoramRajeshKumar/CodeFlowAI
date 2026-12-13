@@ -15,6 +15,7 @@ import { MonacoCodeEditor } from '@/components/web/MonacoCodeEditor.web';
 import { WebAnalysisTabs } from '@/components/web/WebAnalysisTabs.web';
 import { WebTerminalPanel } from '@/components/web/WebTerminalPanel.web';
 import { SUPPORTED_LANGUAGES } from '@/constants/languages';
+import { SampleProgram, WEB_SAMPLE_PROGRAMS } from '@/constants/webSamples';
 import { useAuth } from '@/context/AuthContext';
 import { analyzeCode } from '@/services/analysisService';
 import { consumePendingEditorDraft } from '@/services/editorDraftStore';
@@ -57,8 +58,11 @@ export default function WebEditorScreen() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const [editorHeight, setEditorHeight] = useState(380);
+  const [splitPercent, setSplitPercent] = useState(54);
+  const [samplesOpen, setSamplesOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showResultsPane, setShowResultsPane] = useState(true);
+  const workspaceRef = React.useRef<HTMLDivElement | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -292,6 +296,35 @@ export default function WebEditorScreen() {
 
   const busy = isRunning || isAnalysing;
 
+  const handleSelectSample = (sample: SampleProgram) => {
+    setSamplesOpen(false);
+    setLanguage(sample.language);
+    setCode(sample.code);
+    setStdin(sample.stdin);
+    setExecution(null);
+    setErrorBanner(null);
+  };
+
+  const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const container = workspaceRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const pct = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+      setSplitPercent(Math.max(34, Math.min(70, Math.round(pct))));
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Top IDE Toolbar */}
@@ -332,6 +365,34 @@ export default function WebEditorScreen() {
         </View>
 
         <View style={styles.actionGroup}>
+          <Pressable
+            onPress={() => setSamplesOpen((v) => !v)}
+            disabled={busy}
+            style={[
+              styles.secondaryBtn,
+              {
+                backgroundColor: samplesOpen
+                  ? colors.primarySoft
+                  : colors.surfaceElevated,
+                borderColor: samplesOpen ? colors.primary : colors.border,
+              },
+            ]}
+          >
+            <Ionicons
+              name="flask-outline"
+              size={15}
+              color={samplesOpen ? colors.primary : colors.textPrimary}
+            />
+            <Text
+              style={[
+                styles.btnText,
+                { color: samplesOpen ? colors.primary : colors.textPrimary },
+              ]}
+            >
+              Samples
+            </Text>
+          </Pressable>
+
           <Pressable
             onPress={handleUploadImage}
             disabled={busy}
@@ -405,6 +466,37 @@ export default function WebEditorScreen() {
         </View>
       </View>
 
+      {/* Sample Programs Bar */}
+      {samplesOpen && (
+        <View
+          style={[
+            styles.samplesBar,
+            { backgroundColor: colors.surface, borderBottomColor: colors.border },
+          ]}
+        >
+          <Text style={[Typography.caption, { color: colors.textSecondary }]}>
+            SAMPLES:
+          </Text>
+          {WEB_SAMPLE_PROGRAMS.map((s) => (
+            <Pressable
+              key={s.id}
+              onPress={() => handleSelectSample(s)}
+              style={[
+                styles.sampleChip,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.btnText, { color: colors.textPrimary }]}>
+                {s.title}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
       {/* Status & Error Banners */}
       {statusMessage && (
         <View
@@ -450,99 +542,141 @@ export default function WebEditorScreen() {
             : styles.workspaceCol,
         ]}
       >
-        {/* Left Pane: Monaco Editor + Terminal */}
-        <View
-          style={
-            isSplitScreen && !isFullscreen && showResultsPane
-              ? styles.leftPane
-              : styles.fullPane
-          }
+        <div
+          ref={workspaceRef}
+          style={{
+            display: 'flex',
+            flexDirection:
+              isSplitScreen && !isFullscreen && showResultsPane
+                ? 'row'
+                : 'column',
+            alignItems: 'stretch',
+            gap: isSplitScreen && !isFullscreen && showResultsPane ? 0 : 16,
+            width: '100%',
+            flex: 1,
+          }}
         >
-          <MonacoCodeEditor
-            language={language}
-            fileName={
-              language === 'java'
-                ? 'Main.java'
-                : `main${activeConfig.extension}`
-            }
-            value={code}
-            onChangeText={setCode}
-            onClear={handleClear}
-            height={editorHeight}
-            onResizeHeight={setEditorHeight}
-            isFullscreen={isFullscreen}
-            onToggleFullscreen={() => setIsFullscreen((v) => !v)}
-          />
-
-          {!isFullscreen && (
-            <WebTerminalPanel
-              stdin={stdin}
-              onChangeStdin={setStdin}
-              onSubmitInput={handleTerminalSubmit}
-              onClearOutput={() => {
-                setStdin('');
-                setLastRunStdin('');
-                setExecution(null);
-                setAwaitingInput(false);
-                setPendingAction(null);
-              }}
-              execution={execution}
-              lastRunStdin={lastRunStdin}
-              isRunning={isRunning}
-              awaitingInput={awaitingInput}
-              promptLabel={extractPromptLabel(code)}
-            />
-          )}
-        </View>
-
-        {/* Right Pane: 6-Tab Analysis Results */}
-        {!isFullscreen && showResultsPane && (
+          {/* Left Pane: Monaco Editor + Terminal */}
           <View
-            style={[
-              isSplitScreen ? styles.rightPane : styles.fullPane,
-              styles.resultsShell,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
+            style={
+              isSplitScreen && !isFullscreen && showResultsPane
+                ? { width: `${splitPercent}%`, minWidth: 360, gap: Spacing.md }
+                : styles.fullPane
+            }
           >
-            {latestAnalysis ? (
-              <WebAnalysisTabs record={latestAnalysis} />
-            ) : (
-              <View style={styles.emptyResults}>
-                <Ionicons
-                  name="analytics-outline"
-                  size={40}
-                  color={colors.primary}
-                />
-                <Text
-                  style={[
-                    Typography.h2,
-                    { color: colors.textPrimary, marginTop: Spacing.md },
-                  ]}
-                >
-                  Analysis Workspace
-                </Text>
-                <Text
-                  style={[
-                    Typography.body,
-                    {
-                      color: colors.textSecondary,
-                      textAlign: 'center',
-                      marginTop: Spacing.xs,
-                      maxWidth: 360,
-                    },
-                  ]}
-                >
-                  Click &quot;Analyse&quot; to inspect Output, Algorithm,
-                  Interactive Flowchart, Dry Run Table, Code Explanation, and
-                  Error Analysis in 6 organized tabs.
-                </Text>
-              </View>
+            <MonacoCodeEditor
+              language={language}
+              fileName={
+                language === 'java'
+                  ? 'Main.java'
+                  : `main${activeConfig.extension}`
+              }
+              value={code}
+              onChangeText={setCode}
+              onClear={handleClear}
+              height={editorHeight}
+              onResizeHeight={setEditorHeight}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={() => setIsFullscreen((v) => !v)}
+              onRunShortcut={handleRun}
+              onAnalyseShortcut={handleAnalyse}
+            />
+
+            {!isFullscreen && (
+              <WebTerminalPanel
+                stdin={stdin}
+                onChangeStdin={setStdin}
+                onSubmitInput={handleTerminalSubmit}
+                onClearOutput={() => {
+                  setStdin('');
+                  setLastRunStdin('');
+                  setExecution(null);
+                  setAwaitingInput(false);
+                  setPendingAction(null);
+                }}
+                execution={execution}
+                lastRunStdin={lastRunStdin}
+                isRunning={isRunning}
+                awaitingInput={awaitingInput}
+                promptLabel={extractPromptLabel(code)}
+              />
             )}
           </View>
-        )}
+
+          {/* Draggable Horizontal Split Resizer */}
+          {isSplitScreen && !isFullscreen && showResultsPane && (
+            <div
+              onPointerDown={startSplitDrag}
+              title="Drag to resize panels"
+              style={{
+                width: 14,
+                cursor: 'ew-resize',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: 3,
+                  height: 44,
+                  borderRadius: 2,
+                  backgroundColor: colors.border,
+                }}
+              />
+            </div>
+          )}
+
+          {/* Right Pane: 6-Tab Analysis Results */}
+          {!isFullscreen && showResultsPane && (
+            <View
+              style={[
+                isSplitScreen ? styles.rightPane : styles.fullPane,
+                styles.resultsShell,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {latestAnalysis ? (
+                <WebAnalysisTabs record={latestAnalysis} />
+              ) : (
+                <View style={styles.emptyResults}>
+                  <Ionicons
+                    name="analytics-outline"
+                    size={40}
+                    color={colors.primary}
+                  />
+                  <Text
+                    style={[
+                      Typography.h2,
+                      { color: colors.textPrimary, marginTop: Spacing.md },
+                    ]}
+                  >
+                    Analysis Workspace
+                  </Text>
+                  <Text
+                    style={[
+                      Typography.body,
+                      {
+                        color: colors.textSecondary,
+                        textAlign: 'center',
+                        marginTop: Spacing.xs,
+                        maxWidth: 360,
+                      },
+                    ]}
+                  >
+                    Click &quot;Analyse&quot; (or press Ctrl+Shift+Enter) to
+                    inspect Output, Algorithm, Interactive Flowchart, Dry Run
+                    Table, Code Explanation, and Error Analysis in 6 organized
+                    tabs.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </div>
       </ScrollView>
     </View>
   );
@@ -618,6 +752,21 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
     flexGrow: 1,
   },
+  samplesBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+  },
+  sampleChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
   workspaceRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -625,14 +774,9 @@ const styles = StyleSheet.create({
   workspaceCol: {
     flexDirection: 'column',
   },
-  leftPane: {
-    flex: 1.15,
-    minWidth: 420,
-    gap: Spacing.md,
-  },
   rightPane: {
     flex: 1,
-    minWidth: 380,
+    minWidth: 340,
     minHeight: 560,
   },
   fullPane: {

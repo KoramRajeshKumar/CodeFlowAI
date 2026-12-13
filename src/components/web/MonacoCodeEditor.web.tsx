@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import MonacoEditor, { Monaco } from '@monaco-editor/react';
 import * as Clipboard from 'expo-clipboard';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SupportedLanguage } from '@/types/analysis';
 
@@ -15,6 +15,8 @@ interface MonacoCodeEditorProps {
   onResizeHeight: (nextHeight: number) => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  onRunShortcut?: () => void;
+  onAnalyseShortcut?: () => void;
 }
 
 type MonacoEditorInstance = Parameters<
@@ -70,8 +72,16 @@ export function MonacoCodeEditor({
   onResizeHeight,
   isFullscreen,
   onToggleFullscreen,
+  onRunShortcut,
+  onAnalyseShortcut,
 }: MonacoCodeEditorProps) {
   const editorRef = useRef<MonacoEditorInstance | null>(null);
+  const runRef = useRef(onRunShortcut);
+  const analyseRef = useRef(onAnalyseShortcut);
+  useEffect(() => {
+    runRef.current = onRunShortcut;
+    analyseRef.current = onAnalyseShortcut;
+  }, [onRunShortcut, onAnalyseShortcut]);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -164,8 +174,18 @@ export function MonacoCodeEditor({
           value={value}
           theme="codeflow-dark-plus"
           beforeMount={defineCodeFlowDarkPlus}
-          onMount={(editor) => {
+          onMount={(editor, monaco) => {
             editorRef.current = editor;
+            editor.addCommand(
+              monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
+              () => runRef.current?.()
+            );
+            editor.addCommand(
+              monaco.KeyMod.CtrlCmd |
+                monaco.KeyMod.Shift |
+                monaco.KeyCode.Enter,
+              () => analyseRef.current?.()
+            );
           }}
           onChange={(val) => onChangeText(val ?? '')}
           options={{

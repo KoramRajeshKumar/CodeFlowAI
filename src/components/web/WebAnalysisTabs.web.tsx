@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import * as Print from 'expo-print';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AlgorithmView } from '@/components/analysis/AlgorithmView';
@@ -10,6 +11,8 @@ import { WebFlowchartViewer } from '@/components/web/WebFlowchartViewer.web';
 import { useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing, Typography } from '@/theme/tokens';
 import { AnalysisRecord, LogicalErrorItem } from '@/types/analysis';
+import { showAlert } from '@/utils/alert';
+import { buildFullLabReportHtml } from '@/utils/labReportPdf.web';
 
 export type WebAnalysisTabId =
   | 'output'
@@ -237,14 +240,30 @@ export function WebAnalysisTabs({
 }) {
   const { colors } = useTheme();
   const [activeTab, setActiveTab] = useState<WebAnalysisTabId>(initialTab);
+  const [printingReport, setPrintingReport] = useState(false);
 
   const errorCount = record.logicalErrors.filter(
     (e) => e.severity !== 'info'
   ).length;
 
+  const handleExportFullReport = async () => {
+    setPrintingReport(true);
+    try {
+      const html = buildFullLabReportHtml(record);
+      await Print.printAsync({ html });
+    } catch (err) {
+      showAlert(
+        'PDF Export Failed',
+        err instanceof Error ? err.message : 'Could not export lab report.'
+      );
+    } finally {
+      setPrintingReport(false);
+    }
+  };
+
   return (
     <View style={styles.wrapper}>
-      {/* 6-Tab Strip */}
+      {/* 6-Tab Strip + Full Report PDF */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -307,6 +326,23 @@ export function WebAnalysisTabs({
             </Pressable>
           );
         })}
+
+        <Pressable
+          onPress={handleExportFullReport}
+          disabled={printingReport}
+          style={[
+            styles.tabBtn,
+            {
+              backgroundColor: colors.primarySoft,
+              borderColor: colors.primary,
+            },
+          ]}
+        >
+          <Ionicons name="download-outline" size={14} color={colors.primary} />
+          <Text style={[styles.tabLabel, { color: colors.primary }]}>
+            {printingReport ? 'Preparing...' : 'Lab Report PDF'}
+          </Text>
+        </Pressable>
       </ScrollView>
 
       {/* Active Tab Content */}
