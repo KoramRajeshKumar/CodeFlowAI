@@ -2,12 +2,21 @@ import { Ionicons } from '@expo/vector-icons';
 import MonacoEditor, { Monaco } from '@monaco-editor/react';
 import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SupportedLanguage } from '@/types/analysis';
 
-interface MonacoCodeEditorProps {
-  language: SupportedLanguage;
+export interface CodeTabSummary {
+  id: string;
   fileName: string;
+}
+
+interface MonacoCodeEditorProps {
+  tabs: CodeTabSummary[];
+  activeTabId: string;
+  onSelectTab: (id: string) => void;
+  onAddTab: () => void;
+  onCloseTab: (id: string) => void;
+  language: SupportedLanguage;
   value: string;
   onChangeText: (next: string) => void;
   onClear: () => void;
@@ -63,8 +72,12 @@ const MONACO_LANGUAGE_MAP: Record<SupportedLanguage, string> = {
 };
 
 export function MonacoCodeEditor({
+  tabs,
+  activeTabId,
+  onSelectTab,
+  onAddTab,
+  onCloseTab,
   language,
-  fileName,
   value,
   onChangeText,
   onClear,
@@ -119,12 +132,60 @@ export function MonacoCodeEditor({
 
   return (
     <View style={styles.container}>
-      {/* VS Code Tab & Action Header (Always Dark) */}
+      {/* VS Code Multi-Tab & Action Header (Always Dark) */}
       <View style={styles.header}>
-        <View style={styles.tabBadge}>
-          <Ionicons name="document-text-outline" size={14} color="#4FC1FF" />
-          <Text style={styles.fileName}>{fileName}</Text>
-        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabsRow}
+        >
+          {tabs.map((tab) => {
+            const active = tab.id === activeTabId;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => onSelectTab(tab.id)}
+                style={[
+                  styles.tabBadge,
+                  active ? styles.tabBadgeActive : styles.tabBadgeInactive,
+                ]}
+              >
+                <Ionicons
+                  name="document-text-outline"
+                  size={13}
+                  color={active ? '#4FC1FF' : '#9CA3AF'}
+                />
+                <Text
+                  style={[
+                    styles.fileName,
+                    !active ? { color: '#9CA3AF' } : undefined,
+                  ]}
+                >
+                  {tab.fileName}
+                </Text>
+                {tabs.length > 1 && (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
+                    hitSlop={6}
+                  >
+                    <Ionicons name="close" size={13} color="#9CA3AF" />
+                  </Pressable>
+                )}
+              </Pressable>
+            );
+          })}
+
+          <Pressable
+            onPress={onAddTab}
+            style={styles.addTabBtn}
+            hitSlop={6}
+          >
+            <Ionicons name="add" size={16} color="#D4D4D4" />
+          </Pressable>
+        </ScrollView>
 
         <View style={styles.actions}>
           <Pressable onPress={handleFormat} style={styles.toolBtn}>
@@ -260,16 +321,35 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
+  tabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingRight: 8,
+  },
   tabBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1E1E1E',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 6,
     borderWidth: 1,
+  },
+  tabBadgeActive: {
+    backgroundColor: '#1E1E1E',
     borderColor: '#3C3C3C',
+  },
+  tabBadgeInactive: {
+    backgroundColor: '#2D2D30',
+    borderColor: 'transparent',
+  },
+  addTabBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 5,
+    backgroundColor: '#2D2D30',
+    marginLeft: 2,
   },
   fileName: {
     color: '#E5E7EB',

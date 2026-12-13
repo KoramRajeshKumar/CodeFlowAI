@@ -9,8 +9,9 @@ import {
   View,
 } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
-import { ThemePreference, useTheme } from '@/theme/ThemeContext';
+import { useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing } from '@/theme/tokens';
+import { WEB_THEME_PRESETS, WebThemePreference } from '@/theme/webPresets';
 
 const NAV_ITEMS: {
   href: Href;
@@ -24,7 +25,7 @@ const NAV_ITEMS: {
   { href: '/(tabs)/settings', match: '/settings', label: 'Settings', icon: 'settings-outline' },
 ];
 
-const THEME_CYCLES: ThemePreference[] = ['system', 'light', 'dark'];
+const THEME_CYCLES: WebThemePreference[] = WEB_THEME_PRESETS.map((p) => p.id);
 
 export default function WebTabsLayout() {
   const { colors, preference, setPreference } = useTheme();
@@ -35,10 +36,13 @@ export default function WebTabsLayout() {
   const isWide = width >= 768;
 
   const cycleTheme = () => {
-    const idx = THEME_CYCLES.indexOf(preference);
+    const idx = THEME_CYCLES.indexOf(preference as WebThemePreference);
     const next = THEME_CYCLES[(idx + 1) % THEME_CYCLES.length];
-    setPreference(next);
+    setPreference(next as Parameters<typeof setPreference>[0]);
   };
+
+  const activeThemeLabel =
+    WEB_THEME_PRESETS.find((p) => p.id === preference)?.label ?? preference;
 
   const isRouteActive = (match: string) => {
     if (match === '/') {
@@ -149,7 +153,7 @@ export default function WebTabsLayout() {
                 color={colors.primary}
               />
               <Text style={[styles.themeText, { color: colors.textPrimary }]}>
-                Theme: {preference}
+                {activeThemeLabel}
               </Text>
             </Pressable>
 

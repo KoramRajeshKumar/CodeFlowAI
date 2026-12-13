@@ -14,20 +14,22 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/services/supabase';
 import { ThemePreference, useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing, Typography } from '@/theme/tokens';
+import {
+  AccentColorId,
+  WEB_ACCENT_PRESETS,
+  WEB_THEME_PRESETS,
+  WebThemePreference,
+} from '@/theme/webPresets';
 import { showConfirm } from '@/utils/alert';
 
-const THEME_OPTIONS: {
-  id: ThemePreference;
-  label: string;
-  icon: 'contrast-outline' | 'sunny-outline' | 'moon-outline';
-}[] = [
-  { id: 'system', label: 'System', icon: 'contrast-outline' },
-  { id: 'light', label: 'Light', icon: 'sunny-outline' },
-  { id: 'dark', label: 'Dark', icon: 'moon-outline' },
-];
-
 export default function WebSettingsScreen() {
-  const { colors, preference, setPreference } = useTheme();
+  const { colors, isDark, preference, setPreference } = useTheme();
+  const themeCtx = useTheme() as ReturnType<typeof useTheme> & {
+    accentId?: AccentColorId;
+    setAccentId?: (id: AccentColorId) => void;
+  };
+  const accentId = themeCtx.accentId ?? 'indigo';
+  const setAccentId = themeCtx.setAccentId ?? (() => {});
   const { user, isConfigured, signOut } = useAuth();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -142,37 +144,114 @@ export default function WebSettingsScreen() {
             },
           ]}
         >
-          COLOR MODE
+          THEME PRESET
         </Text>
-        <View style={styles.themeRow}>
-          {THEME_OPTIONS.map((option) => {
-            const active = preference === option.id;
+        <View style={styles.swatchGrid}>
+          {WEB_THEME_PRESETS.map((preset) => {
+            const active = (preference as WebThemePreference) === preset.id;
             return (
               <Pressable
-                key={option.id}
-                onPress={() => setPreference(option.id)}
+                key={preset.id}
+                onPress={() => setPreference(preset.id as ThemePreference)}
                 style={[
-                  styles.themeButton,
+                  styles.swatchItem,
                   {
                     backgroundColor: active
-                      ? colors.primary
+                      ? colors.primarySoft
                       : colors.surfaceElevated,
                     borderColor: active ? colors.primary : colors.border,
                   },
                 ]}
               >
-                <Ionicons
-                  name={option.icon}
-                  size={16}
-                  color={active ? colors.primaryText : colors.textPrimary}
-                />
-                <Text
+                <View
                   style={[
-                    styles.themeButtonText,
-                    { color: active ? colors.primaryText : colors.textPrimary },
+                    styles.swatchCircle,
+                    {
+                      backgroundColor: preset.previewBg,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    },
                   ]}
                 >
-                  {option.label}
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      backgroundColor: preset.previewCard,
+                    }}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.swatchLabel,
+                    {
+                      color: active ? colors.primary : colors.textPrimary,
+                      fontWeight: active ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text
+          style={[
+            Typography.caption,
+            {
+              color: colors.textSecondary,
+              marginTop: Spacing.lg,
+              marginBottom: Spacing.sm,
+            },
+          ]}
+        >
+          ACCENT COLOR
+        </Text>
+        <View style={styles.swatchGrid}>
+          {WEB_ACCENT_PRESETS.map((preset) => {
+            const selected = preset.id === accentId;
+            const swatchColor = isDark
+              ? preset.darkPrimary
+              : preset.lightPrimary;
+            const checkColor =
+              isDark && preset.darkPrimaryText
+                ? preset.darkPrimaryText
+                : '#FFFFFF';
+
+            return (
+              <Pressable
+                key={preset.id}
+                onPress={() => setAccentId(preset.id)}
+                style={[
+                  styles.swatchItem,
+                  {
+                    backgroundColor: selected
+                      ? colors.primarySoft
+                      : colors.surfaceElevated,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[styles.swatchCircle, { backgroundColor: swatchColor }]}
+                >
+                  {selected && (
+                    <Ionicons name="checkmark" size={14} color={checkColor} />
+                  )}
+                </View>
+                <Text
+                  style={[
+                    styles.swatchLabel,
+                    {
+                      color: selected ? colors.primary : colors.textPrimary,
+                      fontWeight: selected ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {preset.label}
                 </Text>
               </Pressable>
             );

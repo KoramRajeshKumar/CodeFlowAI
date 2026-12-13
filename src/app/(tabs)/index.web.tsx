@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -31,22 +31,54 @@ import {
 } from '@/types/analysis';
 import { showAlert, showConfirm } from '@/utils/alert';
 
+interface EditorTab {
+  id: string;
+  fileName: string;
+  language: SupportedLanguage;
+  code: string;
+  stdin: string;
+  lastRunStdin: string;
+  execution: ExecutionResult | null;
+  analysis: AnalysisRecord | null;
+}
+
+function getDefaultFileName(lang: SupportedLanguage, index: number): string {
+  const cfg =
+    SUPPORTED_LANGUAGES.find((l) => l.id === lang) ?? SUPPORTED_LANGUAGES[0];
+  if (lang === 'java') {
+    return index === 1 ? 'Main.java' : `Main${index}.java`;
+  }
+  return index === 1 ? `main${cfg.extension}` : `file${index}${cfg.extension}`;
+}
+
+function makeInitialTab(): EditorTab {
+  const starter =
+    SUPPORTED_LANGUAGES.find((l) => l.id === 'python')?.starterCode ?? '';
+  return {
+    id: 'tab-1',
+    fileName: 'main.py',
+    language: 'python',
+    code: starter,
+    stdin: '',
+    lastRunStdin: '',
+    execution: null,
+    analysis: null,
+  };
+}
+
 export default function WebEditorScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const isSplitScreen = width >= 1060;
 
-  const [language, setLanguage] = useState<SupportedLanguage>('python');
-  const [code, setCode] = useState<string>(
-    SUPPORTED_LANGUAGES.find((l) => l.id === 'python')?.starterCode ?? ''
-  );
-  const [stdin, setStdin] = useState<string>('');
-  const [lastRunStdin, setLastRunStdin] = useState<string>('');
-  const [execution, setExecution] = useState<ExecutionResult | null>(null);
-  const [latestAnalysis, setLatestAnalysis] = useState<AnalysisRecord | null>(
-    null
-  );
+  const tabCounterRef = useRef(1);
+  const [tabs, setTabs] = useState<EditorTab[]>(() => [makeInitialTab()]);
+  const [activeTabId, setActiveTabId] = useState<string>('tab-1');
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const { language, code, stdin, lastRunStdin, execution } = activeTab;
+  const latestAnalysis = activeTab.analysis;
 
   const [isRunning, setIsRunning] = useState(false);
   const [isAnalysing, setIsAnalysing] = useState(false);
@@ -62,18 +94,52 @@ export default function WebEditorScreen() {
   const [samplesOpen, setSamplesOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showResultsPane, setShowResultsPane] = useState(true);
-  const workspaceRef = React.useRef<HTMLDivElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+
+  const updateTabById = useCallback(
+    (tabId: string, patch: Partial<EditorTab>) => {
+      setTabs((prev) =>
+        prev.map((t) => (t.id === tabId ? { ...t, ...patch } : t))
+      );
+    },
+    []
+  );
+
+  const openInNewTab = useCallback(
+    (
+      lang: SupportedLanguage,
+      nextCode: string,
+      nextStdin = '',
+      customName?: string
+    ) => {
+      tabCounterRef.current += 1;
+      const num = tabCounterRef.current;
+      const newTab: EditorTab = {
+        id: `tab-${num}`,
+        fileName: customName ?? getDefaultFileName(lang, num),
+        language: lang,
+        code: nextCode,
+        stdin: nextStdin,
+        lastRunStdin: '',
+        execution: null,
+        analysis: null,
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(newTab.id);
+      setAwaitingInput(false);
+      setPendingAction(null);
+      setErrorBanner(null);
+    },
+    []
+  );
 
   useFocusEffect(
     useCallback(() => {
       const draft = consumePendingEditorDraft();
       if (draft) {
-        setLanguage(draft.language);
-        setCode(draft.sourceCode);
-        setStdin(draft.stdin);
-        setExecution(null);
+        openInNewTab(draft.language, draft.sourceCode, draft.stdin);
       }
-    }, [])
+    }, [openInNewTab])
   );
 
   const activeConfig =
@@ -91,6 +157,25 @@ export default function WebEditorScreen() {
   const programNeedsInput = (src: string): boolean =>
     /\b(scanf|gets|fgets|cin\s*>>|input\s*\(|Scanner)\b/.test(src);
 
+  const handleAddTab = () => {
+    const starter =
+      SUPPORTED_LANGUAGES.find((l) => l.id === language)?.starterCode ?? '';
+    openInNewTab(language, starter, '');
+  };
+
+  const handleCloseTab = (tabId: string) => {
+    if (tabs.length <= 1) return;
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const nextList = prev.filter((t) => t.id !== tabId);
+      if (activeTabId === tabId && nextList.length > 0) {
+        const fallback = nextList[Math.max(0, idx - 1)];
+        setActiveTabId(fallback.id);
+      }
+      return nextList;
+    });
+  };
+
   const handleLanguageSelect = (nextLang: SupportedLanguage) => {
     if (nextLang === language) return;
     const currentStarter = activeConfig.starterCode.trim();
@@ -98,21 +183,32 @@ export default function WebEditorScreen() {
       code.trim().length === 0 || code.trim() === currentStarter;
     const nextStarter =
       SUPPORTED_LANGUAGES.find((l) => l.id === nextLang)?.starterCode ?? '';
+    const nextExt =
+      SUPPORTED_LANGUAGES.find((l) => l.id === nextLang)?.extension ?? '.txt';
+    const baseName = activeTab.fileName.replace(/\.[^.]+$/, '');
+    const nextFileName =
+      nextLang === 'java' ? 'Main.java' : `${baseName}${nextExt}`;
 
     if (isUnmodified) {
-      setLanguage(nextLang);
-      setCode(nextStarter);
-      setExecution(null);
+      updateTabById(activeTab.id, {
+        language: nextLang,
+        fileName: nextFileName,
+        code: nextStarter,
+        execution: null,
+      });
       return;
     }
 
     showConfirm(
       'Load Starter Template?',
-      `Switch to ${nextLang.toUpperCase()} and replace current code with the starter template? (Click Cancel to keep your code and only switch language.)`,
+      `Switch to ${nextLang.toUpperCase()} and replace code in "${activeTab.fileName}" with the starter template?`,
       () => {
-        setLanguage(nextLang);
-        setCode(nextStarter);
-        setExecution(null);
+        updateTabById(activeTab.id, {
+          language: nextLang,
+          fileName: nextFileName,
+          code: nextStarter,
+          execution: null,
+        });
       },
       'Load Template'
     );
@@ -122,10 +218,9 @@ export default function WebEditorScreen() {
     if (!code.trim()) return;
     showConfirm(
       'Clear Editor?',
-      'Erase all code in the editor?',
+      `Erase all code in "${activeTab.fileName}"?`,
       () => {
-        setCode('');
-        setExecution(null);
+        updateTabById(activeTab.id, { code: '', execution: null });
         setErrorBanner(null);
       },
       'Clear'
@@ -133,13 +228,19 @@ export default function WebEditorScreen() {
   };
 
   const executeWithStdin = async (inputVal: string) => {
+    const targetTabId = activeTab.id;
+    const targetLang = activeTab.language;
+    const targetCode = activeTab.code;
+
     setErrorBanner(null);
     setAwaitingInput(false);
     setIsRunning(true);
     try {
-      const result = await executeCode(language, code, inputVal);
-      setLastRunStdin(inputVal);
-      setExecution(result);
+      const result = await executeCode(targetLang, targetCode, inputVal);
+      updateTabById(targetTabId, {
+        lastRunStdin: inputVal,
+        execution: result,
+      });
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Code execution failed.';
@@ -151,6 +252,7 @@ export default function WebEditorScreen() {
   };
 
   const runFullAnalysis = async (
+    targetTabId: string,
     targetLang: SupportedLanguage,
     targetCode: string,
     targetStdin: string
@@ -164,8 +266,10 @@ export default function WebEditorScreen() {
         targetCode,
         targetStdin
       );
-      setLastRunStdin(targetStdin);
-      setExecution(realExecution);
+      updateTabById(targetTabId, {
+        lastRunStdin: targetStdin,
+        execution: realExecution,
+      });
 
       setStatusMessage(
         'Generating algorithm, flowchart, dry run & error insights...'
@@ -195,7 +299,7 @@ export default function WebEditorScreen() {
         user?.id
       );
 
-      setLatestAnalysis(saved);
+      updateTabById(targetTabId, { analysis: saved });
       setShowResultsPane(true);
       setIsFullscreen(false);
     } catch (err) {
@@ -216,7 +320,7 @@ export default function WebEditorScreen() {
       return;
     }
     if (programNeedsInput(code) && !stdin.trim()) {
-      setExecution(null);
+      updateTabById(activeTab.id, { execution: null });
       setPendingAction('run');
       setAwaitingInput(true);
       return;
@@ -231,12 +335,12 @@ export default function WebEditorScreen() {
       return;
     }
     if (programNeedsInput(code) && !stdin.trim()) {
-      setExecution(null);
+      updateTabById(activeTab.id, { execution: null });
       setPendingAction('analyse');
       setAwaitingInput(true);
       return;
     }
-    await runFullAnalysis(language, code, stdin);
+    await runFullAnalysis(activeTab.id, language, code, stdin);
   };
 
   const handleTerminalSubmit = async () => {
@@ -244,7 +348,7 @@ export default function WebEditorScreen() {
     setAwaitingInput(false);
     setPendingAction(null);
     if (action === 'analyse') {
-      await runFullAnalysis(language, code, stdin);
+      await runFullAnalysis(activeTab.id, language, code, stdin);
     } else {
       await executeWithStdin(stdin);
     }
@@ -281,10 +385,28 @@ export default function WebEditorScreen() {
         return;
       }
 
-      setLanguage(extracted.language);
-      setCode(extracted.sourceCode);
-      setExecution(null);
-      await runFullAnalysis(extracted.language, extracted.sourceCode, stdin);
+      tabCounterRef.current += 1;
+      const num = tabCounterRef.current;
+      const newTabId = `tab-${num}`;
+      const newTab: EditorTab = {
+        id: newTabId,
+        fileName: getDefaultFileName(extracted.language, num),
+        language: extracted.language,
+        code: extracted.sourceCode,
+        stdin: '',
+        lastRunStdin: '',
+        execution: null,
+        analysis: null,
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(newTabId);
+
+      await runFullAnalysis(
+        newTabId,
+        extracted.language,
+        extracted.sourceCode,
+        ''
+      );
     } catch (err) {
       setIsAnalysing(false);
       setStatusMessage(null);
@@ -298,11 +420,7 @@ export default function WebEditorScreen() {
 
   const handleSelectSample = (sample: SampleProgram) => {
     setSamplesOpen(false);
-    setLanguage(sample.language);
-    setCode(sample.code);
-    setStdin(sample.stdin);
-    setExecution(null);
-    setErrorBanner(null);
+    openInNewTab(sample.language, sample.code, sample.stdin);
   };
 
   const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -475,7 +593,7 @@ export default function WebEditorScreen() {
           ]}
         >
           <Text style={[Typography.caption, { color: colors.textSecondary }]}>
-            SAMPLES:
+            SAMPLES (opens in new tab):
           </Text>
           {WEB_SAMPLE_PROGRAMS.map((s) => (
             <Pressable
@@ -556,7 +674,7 @@ export default function WebEditorScreen() {
             flex: 1,
           }}
         >
-          {/* Left Pane: Monaco Editor + Terminal */}
+          {/* Left Pane: Multi-Tab Monaco Editor + Terminal */}
           <View
             style={
               isSplitScreen && !isFullscreen && showResultsPane
@@ -565,14 +683,20 @@ export default function WebEditorScreen() {
             }
           >
             <MonacoCodeEditor
+              tabs={tabs.map((t) => ({ id: t.id, fileName: t.fileName }))}
+              activeTabId={activeTab.id}
+              onSelectTab={(id) => {
+                setActiveTabId(id);
+                setAwaitingInput(false);
+                setPendingAction(null);
+              }}
+              onAddTab={handleAddTab}
+              onCloseTab={handleCloseTab}
               language={language}
-              fileName={
-                language === 'java'
-                  ? 'Main.java'
-                  : `main${activeConfig.extension}`
-              }
               value={code}
-              onChangeText={setCode}
+              onChangeText={(next) =>
+                updateTabById(activeTab.id, { code: next })
+              }
               onClear={handleClear}
               height={editorHeight}
               onResizeHeight={setEditorHeight}
@@ -585,12 +709,16 @@ export default function WebEditorScreen() {
             {!isFullscreen && (
               <WebTerminalPanel
                 stdin={stdin}
-                onChangeStdin={setStdin}
+                onChangeStdin={(val) =>
+                  updateTabById(activeTab.id, { stdin: val })
+                }
                 onSubmitInput={handleTerminalSubmit}
                 onClearOutput={() => {
-                  setStdin('');
-                  setLastRunStdin('');
-                  setExecution(null);
+                  updateTabById(activeTab.id, {
+                    stdin: '',
+                    lastRunStdin: '',
+                    execution: null,
+                  });
                   setAwaitingInput(false);
                   setPendingAction(null);
                 }}
@@ -736,6 +864,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  samplesBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+  },
+  sampleChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -751,21 +894,6 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: Spacing.lg,
     flexGrow: 1,
-  },
-  samplesBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-  },
-  sampleChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-    borderWidth: 1,
   },
   workspaceRow: {
     flexDirection: 'row',
