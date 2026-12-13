@@ -174,7 +174,10 @@ const GEMINI_RESPONSE_SCHEMA = {
           line: { type: 'INTEGER' },
           severity: { type: 'STRING', enum: ['info', 'warning', 'error'] },
           description: { type: 'STRING' },
+          whyOccurred: { type: 'STRING' },
           suggestion: { type: 'STRING' },
+          correctedCode: { type: 'STRING' },
+          conceptExplanation: { type: 'STRING' },
         },
         required: ['severity', 'description', 'suggestion'],
       },
@@ -229,7 +232,14 @@ Instructions:
 3. "flowchart": Logical graph with nodes ("start", "end", "input", "output", "process", "decision") and edges. Decision nodes MUST have outgoing edges labeled "Yes" and "No". Support loops and nested loops by pointing edges back to the loop condition node. Keep node labels short (under 36 chars).
 4. "dryRun": Trace variable values step-by-step (up to 25 steps max). Use "variableNames" for column headers and "variables" array of {name, value} per row. If there is a compile error so the code cannot run, provide an empty rows array and explain in logicalErrors.
 5. "explanation": Explain overall logic, important variables, operators used, loops/conditions, and line-by-line explanation for non-empty lines.
-6. "logicalErrors": Identify any logical bugs (e.g., off-by-one, uninitialized variables, infinite loop risk, integer division) or explain compile/runtime errors if present. If none, return one "info" item confirming the logic looks sound.`;
+6. "logicalErrors": Identify any syntax, runtime, or logical bugs (e.g., missing semicolon, off-by-one, uninitialized variables, infinite loop risk, integer division). For every warning/error, ALWAYS include:
+   - "line": relevant line number
+   - "description": clear error identification
+   - "whyOccurred": why this error happens
+   - "suggestion": how to fix it
+   - "correctedCode": a clean corrected version of the code (or the fixed snippet)
+   - "conceptExplanation": beginner-friendly explanation of the underlying programming concept involved.
+   If there are no errors, return one "info" item confirming the logic looks sound.`;
 }
 
 Deno.serve(async (req: Request) => {

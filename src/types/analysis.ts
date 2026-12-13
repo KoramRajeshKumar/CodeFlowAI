@@ -57,6 +57,9 @@ export interface LogicalErrorItem {
   severity: 'info' | 'warning' | 'error';
   description: string;
   suggestion: string;
+  whyOccurred?: string;
+  correctedCode?: string;
+  conceptExplanation?: string;
 }
 
 export interface CodeExplanation {
