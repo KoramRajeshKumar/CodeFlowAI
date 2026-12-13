@@ -35,6 +35,20 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="chat"
+        options={{
+          title: 'AI Assistant',
+          tabBarLabel: 'AI Chat',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="sparkles-outline"
+              size={size}
+              color={color as string}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="history"
         options={{
           title: 'History',

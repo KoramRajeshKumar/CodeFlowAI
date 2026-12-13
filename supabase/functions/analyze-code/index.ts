@@ -249,14 +249,15 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const geminiApiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
-    const geminiModel = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-lite-latest';
     const candidateModels = Array.from(
       new Set([
         geminiModel,
+        'gemini-flash-lite-latest',
         'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
         'gemini-3.7-flash',
         'gemini-3.8-flash',
-        'gemini-flash-lite-latest',
       ])
     );
 
@@ -364,41 +365,51 @@ Deno.serve(async (req: Request) => {
     let lastErrText = '';
 
     for (const model of candidateModels) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': geminiApiKey,
-          },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.2,
-              responseMimeType: 'application/json',
-              responseSchema: GEMINI_RESPONSE_SCHEMA,
-            },
-          }),
-        }
-      );
-
-      if (res.ok) {
-        geminiRes = res;
-        break;
-      }
-
-      lastErrText = await res.text();
-      if (![404, 429, 503].includes(res.status)) {
-        return new Response(
-          JSON.stringify({
-            error: `Gemini API error (${res.status}): ${lastErrText.slice(0, 200)}`,
-          }),
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 22_000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
           {
-            status: 502,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiApiKey,
+            },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: 'application/json',
+                responseSchema: GEMINI_RESPONSE_SCHEMA,
+              },
+            }),
           }
         );
+
+        if (res.ok) {
+          geminiRes = res;
+          break;
+        }
+
+        lastErrText = await res.text();
+        if (![404, 429, 503].includes(res.status)) {
+          return new Response(
+            JSON.stringify({
+              error: `Gemini API error (${res.status}): ${lastErrText.slice(0, 200)}`,
+            }),
+            {
+              status: 502,
+              headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+            }
+          );
+        }
+      } catch (fetchErr) {
+        lastErrText =
+          fetchErr instanceof Error ? fetchErr.message : 'Request timed out';
+      } finally {
+        clearTimeout(timer);
       }
     }
 

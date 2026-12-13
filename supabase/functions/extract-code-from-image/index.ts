@@ -55,14 +55,15 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
     const geminiApiKey = Deno.env.get('GEMINI_API_KEY') ?? '';
-    const geminiModel = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') ?? 'gemini-flash-lite-latest';
     const candidateModels = Array.from(
       new Set([
         geminiModel,
+        'gemini-flash-lite-latest',
         'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
         'gemini-3.7-flash',
         'gemini-3.8-flash',
-        'gemini-flash-lite-latest',
       ])
     );
 
