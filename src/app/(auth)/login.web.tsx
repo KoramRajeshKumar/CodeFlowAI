@@ -21,6 +21,7 @@ export default function WebLoginScreen() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -200,22 +201,36 @@ export default function WebLoginScreen() {
             <Text style={[Typography.caption, { color: colors.textSecondary }]}>
               PASSWORD
             </Text>
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              onSubmitEditing={handleLogin}
-              placeholder="Enter your password"
-              placeholderTextColor={colors.textMuted}
+            <View
               style={[
-                styles.input,
+                styles.passwordRow,
                 {
                   backgroundColor: colors.surfaceElevated,
                   borderColor: colors.border,
-                  color: colors.textPrimary,
                 },
               ]}
-            />
+            >
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                onSubmitEditing={handleLogin}
+                placeholder="Enter your password"
+                placeholderTextColor={colors.textMuted}
+                style={[styles.passwordInput, { color: colors.textPrimary }]}
+              />
+              <Pressable
+                onPress={() => setShowPassword((v) => !v)}
+                hitSlop={8}
+                style={styles.eyeBtn}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={19}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
+            </View>
           </View>
 
           <Link
@@ -312,6 +327,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: 12,
     fontSize: 15,
+  },
+  passwordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingRight: Spacing.sm,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  eyeBtn: {
+    padding: 6,
   },
   forgotLink: {
     marginTop: Spacing.sm,
