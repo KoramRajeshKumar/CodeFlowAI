@@ -13,7 +13,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/services/supabase';
 import { ThemePreference, useTheme } from '@/theme/ThemeContext';
-import { ACCENT_PRESETS, Radius, Spacing, Typography } from '@/theme/tokens';
+import { Radius, Spacing, Typography } from '@/theme/tokens';
 import { showConfirm } from '@/utils/alert';
 
 const THEME_OPTIONS: {
@@ -27,14 +27,7 @@ const THEME_OPTIONS: {
 ];
 
 export default function WebSettingsScreen() {
-  const {
-    colors,
-    isDark,
-    preference,
-    setPreference,
-    accentId,
-    setAccentId,
-  } = useTheme();
+  const { colors, preference, setPreference } = useTheme();
   const { user, isConfigured, signOut } = useAuth();
 
   const [currentPassword, setCurrentPassword] = useState('');
@@ -42,7 +35,7 @@ export default function WebSettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false);
   const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdSuccess, setPwdSuccess] = useState<string | null>(null);
   const [updatingPwd, setUpdatingPwd] = useState(false);
@@ -180,66 +173,6 @@ export default function WebSettingsScreen() {
                   ]}
                 >
                   {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text
-          style={[
-            Typography.caption,
-            {
-              color: colors.textSecondary,
-              marginTop: Spacing.lg,
-              marginBottom: Spacing.sm,
-            },
-          ]}
-        >
-          ACCENT COLOR
-        </Text>
-        <View style={styles.swatchGrid}>
-          {ACCENT_PRESETS.map((preset) => {
-            const selected = preset.id === accentId;
-            const swatchColor = isDark
-              ? preset.darkPrimary
-              : preset.lightPrimary;
-            const checkColor =
-              isDark && preset.darkPrimaryText
-                ? preset.darkPrimaryText
-                : '#FFFFFF';
-
-            return (
-              <Pressable
-                key={preset.id}
-                onPress={() => setAccentId(preset.id)}
-                style={[
-                  styles.swatchItem,
-                  {
-                    backgroundColor: selected
-                      ? colors.primarySoft
-                      : colors.surfaceElevated,
-                    borderColor: selected ? colors.primary : colors.border,
-                  },
-                ]}
-              >
-                <View
-                  style={[styles.swatchCircle, { backgroundColor: swatchColor }]}
-                >
-                  {selected && (
-                    <Ionicons name="checkmark" size={14} color={checkColor} />
-                  )}
-                </View>
-                <Text
-                  style={[
-                    styles.swatchLabel,
-                    {
-                      color: selected ? colors.primary : colors.textPrimary,
-                      fontWeight: selected ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {preset.label}
                 </Text>
               </Pressable>
             );
@@ -388,18 +321,18 @@ export default function WebSettingsScreen() {
               <TextInput
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
-                secureTextEntry={!showConfirm}
+                secureTextEntry={!showConfirmPwd}
                 placeholder="Re-enter new password"
                 placeholderTextColor={colors.textMuted}
                 style={[styles.passwordInput, { color: colors.textPrimary }]}
               />
               <Pressable
-                onPress={() => setShowConfirm((v) => !v)}
+                onPress={() => setShowConfirmPwd((v) => !v)}
                 hitSlop={8}
                 style={styles.eyeBtn}
               >
                 <Ionicons
-                  name={showConfirm ? 'eye-off-outline' : 'eye-outline'}
+                  name={showConfirmPwd ? 'eye-off-outline' : 'eye-outline'}
                   size={19}
                   color={colors.textSecondary}
                 />
