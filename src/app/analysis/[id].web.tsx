@@ -130,7 +130,7 @@ export default function WebAnalysisDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { flex: 1, minHeight: 0 },
   center: {
     flex: 1,
     alignItems: 'center',

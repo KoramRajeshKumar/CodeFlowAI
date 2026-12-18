@@ -112,7 +112,7 @@ export default function WebSettingsScreen() {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, minHeight: 0, backgroundColor: colors.background }}
       contentContainerStyle={styles.container}
     >
       {/* Theme & Appearance */}

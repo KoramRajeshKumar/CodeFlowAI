@@ -31,9 +31,9 @@ export default function WebTabsLayout() {
   const { colors, preference, setPreference } = useTheme();
   const { user } = useAuth();
   const pathname = usePathname();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
 
-  const isWide = width >= 768;
+  const isWide = width >= 768 && height >= 520;
 
   const cycleTheme = () => {
     const idx = THEME_CYCLES.indexOf(preference as WebThemePreference);

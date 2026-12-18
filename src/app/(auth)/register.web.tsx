@@ -271,7 +271,7 @@ export default function WebRegisterScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { flex: 1, minHeight: 0 },
   scrollContent: {
     flexGrow: 1,
     padding: Spacing.lg,

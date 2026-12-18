@@ -69,9 +69,9 @@ function makeInitialTab(): EditorTab {
 export default function WebEditorScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const isSplitScreen = width >= 1060;
-  const isCompact = width < 768;
+  const isCompact = width < 768 || height < 520;
 
   const tabCounterRef = useRef(1);
   const [tabs, setTabs] = useState<EditorTab[]>(() => [makeInitialTab()]);
@@ -817,8 +817,8 @@ export default function WebEditorScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  flex: { flex: 1 },
+  container: { flex: 1, minHeight: 0 },
+  flex: { flex: 1, minHeight: 0 },
   toolbar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
