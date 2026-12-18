@@ -71,6 +71,7 @@ export default function WebEditorScreen() {
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const isSplitScreen = width >= 1060;
+  const isCompact = width < 768;
 
   const tabCounterRef = useRef(1);
   const [tabs, setTabs] = useState<EditorTab[]>(() => [makeInitialTab()]);
@@ -449,7 +450,11 @@ export default function WebEditorScreen() {
       <View
         style={[
           styles.toolbar,
-          { backgroundColor: colors.surface, borderBottomColor: colors.border },
+          {
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.border,
+            paddingHorizontal: isCompact ? Spacing.md : Spacing.lg,
+          },
         ]}
       >
         <View style={styles.langGroup}>
@@ -655,6 +660,7 @@ export default function WebEditorScreen() {
         style={styles.flex}
         contentContainerStyle={[
           styles.workspace,
+          { padding: isCompact ? Spacing.md : Spacing.lg },
           isSplitScreen && !isFullscreen && showResultsPane
             ? styles.workspaceRow
             : styles.workspaceCol,
@@ -825,6 +831,7 @@ const styles = StyleSheet.create({
   },
   langGroup: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
   langPill: {

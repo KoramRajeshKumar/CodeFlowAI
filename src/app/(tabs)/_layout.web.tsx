@@ -57,7 +57,15 @@ export default function WebTabsLayout() {
     'Guest';
 
   return (
-    <View style={[styles.shell, { backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.shell,
+        {
+          backgroundColor: colors.background,
+          flexDirection: isWide ? 'row' : 'column',
+        },
+      ]}
+    >
       {isWide ? (
         <View
           style={[
@@ -213,8 +221,8 @@ export default function WebTabsLayout() {
 const styles = StyleSheet.create({
   shell: {
     flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    minWidth: 0,
+    minHeight: 0,
   },
   sidebar: {
     width: 224,
@@ -285,6 +293,7 @@ const styles = StyleSheet.create({
   },
   topBar: {
     width: '100%',
+    flexShrink: 0,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -303,6 +312,6 @@ const styles = StyleSheet.create({
   mainContent: {
     flex: 1,
     minWidth: 0,
-    height: '100%',
+    minHeight: 0,
   },
 });
