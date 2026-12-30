@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -20,6 +20,13 @@ import { useAuth } from '@/context/AuthContext';
 import { analyzeCode } from '@/services/analysisService';
 import { consumePendingEditorDraft } from '@/services/editorDraftStore';
 import { executeCode } from '@/services/executionService';
+import {
+  appendTerminalEntry,
+  InteractiveExecutionSession,
+  startInteractiveExecution,
+  TerminalEntry,
+  TerminalStatus,
+} from '@/services/interactiveExecutionService';
 import { saveAnalysis } from '@/services/historyService';
 import { extractCodeFromImage } from '@/services/ocrService';
 import { useTheme } from '@/theme/ThemeContext';
@@ -39,6 +46,8 @@ interface EditorTab {
   stdin: string;
   lastRunStdin: string;
   execution: ExecutionResult | null;
+  terminalEntries: TerminalEntry[];
+  terminalStatus: TerminalStatus;
   analysis: AnalysisRecord | null;
 }
 
@@ -62,6 +71,8 @@ function makeInitialTab(): EditorTab {
     stdin: '',
     lastRunStdin: '',
     execution: null,
+    terminalEntries: [],
+    terminalStatus: 'idle',
     analysis: null,
   };
 }
@@ -78,17 +89,24 @@ export default function WebEditorScreen() {
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
-  const { language, code, stdin, lastRunStdin, execution } = activeTab;
+  const { language, code, stdin, execution, terminalEntries, terminalStatus } =
+    activeTab;
   const latestAnalysis = activeTab.analysis;
 
-  const [isRunning, setIsRunning] = useState(false);
   const [isAnalysing, setIsAnalysing] = useState(false);
-  const [awaitingInput, setAwaitingInput] = useState(false);
-  const [pendingAction, setPendingAction] = useState<'run' | 'analyse' | null>(
-    null
-  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const sessionRef = useRef<InteractiveExecutionSession | null>(null);
+  const runningTabIdRef = useRef<string | null>(null);
+  const waitInputTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recordedStdinRef = useRef<string[]>([]);
+
+  const isRunning =
+    terminalStatus === 'connecting' ||
+    terminalStatus === 'compiling' ||
+    terminalStatus === 'running' ||
+    terminalStatus === 'waiting_input';
 
   const [editorHeight, setEditorHeight] = useState(380);
   const [splitPercent, setSplitPercent] = useState(54);
@@ -123,12 +141,12 @@ export default function WebEditorScreen() {
         stdin: nextStdin,
         lastRunStdin: '',
         execution: null,
+        terminalEntries: [],
+        terminalStatus: 'idle',
         analysis: null,
       };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
-      setAwaitingInput(false);
-      setPendingAction(null);
       setErrorBanner(null);
     },
     []
@@ -147,16 +165,23 @@ export default function WebEditorScreen() {
     SUPPORTED_LANGUAGES.find((l) => l.id === language) ??
     SUPPORTED_LANGUAGES[0];
 
-  const extractPromptLabel = (src: string): string => {
-    const match = src.match(
-      /(?:printf|cout\s*<<|print|System\.out\.print(?:ln)?)\s*\(?\s*"([^"]+)"/
-    );
-    if (!match?.[1]) return 'Enter input:';
-    return match[1].replace(/\\n/g, '').trim() || 'Enter input:';
-  };
-
   const programNeedsInput = (src: string): boolean =>
     /\b(scanf|gets|fgets|cin\s*>>|input\s*\(|Scanner)\b/.test(src);
+
+  const clearWaitInputTimer = useCallback(() => {
+    if (waitInputTimerRef.current) {
+      clearTimeout(waitInputTimerRef.current);
+      waitInputTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearWaitInputTimer();
+      sessionRef.current?.dispose();
+      sessionRef.current = null;
+    };
+  }, [clearWaitInputTimer]);
 
   const handleAddTab = () => {
     const starter =
@@ -228,29 +253,154 @@ export default function WebEditorScreen() {
     );
   };
 
-  const executeWithStdin = async (inputVal: string) => {
+  const scheduleWaitForInputCheck = useCallback(
+    (tabId: string) => {
+      clearWaitInputTimer();
+      waitInputTimerRef.current = setTimeout(() => {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId && t.terminalStatus === 'running'
+              ? { ...t, terminalStatus: 'waiting_input' }
+              : t
+          )
+        );
+      }, 220);
+    },
+    [clearWaitInputTimer]
+  );
+
+  const handleStop = useCallback(() => {
+    clearWaitInputTimer();
+    sessionRef.current?.stop();
+  }, [clearWaitInputTimer]);
+
+  const handleRun = useCallback(() => {
+    setErrorBanner(null);
+    if (!code.trim()) {
+      showAlert('Empty Code', 'Please write or paste a program first.');
+      return;
+    }
+    if (sessionRef.current || isRunning || isAnalysing) {
+      return;
+    }
+
     const targetTabId = activeTab.id;
     const targetLang = activeTab.language;
     const targetCode = activeTab.code;
 
-    setErrorBanner(null);
-    setAwaitingInput(false);
-    setIsRunning(true);
-    try {
-      const result = await executeCode(targetLang, targetCode, inputVal);
-      updateTabById(targetTabId, {
-        lastRunStdin: inputVal,
-        execution: result,
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Code execution failed.';
-      setErrorBanner(msg);
-      showAlert('Execution Error', msg);
-    } finally {
-      setIsRunning(false);
-    }
-  };
+    recordedStdinRef.current = [];
+    runningTabIdRef.current = targetTabId;
+
+    updateTabById(targetTabId, {
+      terminalEntries: [],
+      terminalStatus: 'connecting',
+      execution: null,
+    });
+
+    sessionRef.current = startInteractiveExecution(targetLang, targetCode, {
+      onStatus: (nextStatus) => {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === targetTabId ? { ...t, terminalStatus: nextStatus } : t
+          )
+        );
+        if (nextStatus === 'running') {
+          scheduleWaitForInputCheck(targetTabId);
+        } else {
+          clearWaitInputTimer();
+        }
+      },
+      onEntry: (kind, text) => {
+        setTabs((prev) =>
+          prev.map((t) => {
+            if (t.id !== targetTabId) return t;
+            const nextStatus =
+              t.terminalStatus === 'waiting_input' ? 'running' : t.terminalStatus;
+            return {
+              ...t,
+              terminalStatus: nextStatus,
+              terminalEntries: appendTerminalEntry(t.terminalEntries, kind, text),
+            };
+          })
+        );
+        if (kind === 'stdout') {
+          scheduleWaitForInputCheck(targetTabId);
+        }
+      },
+      onError: (message) => {
+        clearWaitInputTimer();
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === targetTabId
+              ? {
+                  ...t,
+                  terminalEntries: appendTerminalEntry(
+                    t.terminalEntries,
+                    'system',
+                    message
+                  ),
+                }
+              : t
+          )
+        );
+      },
+      onExit: (_info, finalResult) => {
+        clearWaitInputTimer();
+        sessionRef.current = null;
+        runningTabIdRef.current = null;
+        const capturedStdin = recordedStdinRef.current.join('\n');
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === targetTabId
+              ? {
+                  ...t,
+                  execution: finalResult,
+                  lastRunStdin: capturedStdin,
+                  stdin: capturedStdin || t.stdin,
+                }
+              : t
+          )
+        );
+      },
+    });
+  }, [
+    activeTab.id,
+    activeTab.language,
+    clearWaitInputTimer,
+    code,
+    isAnalysing,
+    isRunning,
+    scheduleWaitForInputCheck,
+    updateTabById,
+  ]);
+
+  const handleSendInput = useCallback(
+    (line: string) => {
+      if (!sessionRef.current) return;
+      const targetTabId = runningTabIdRef.current ?? activeTab.id;
+      const sent = sessionRef.current.sendInput(line);
+      if (!sent) return;
+
+      recordedStdinRef.current.push(line);
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === targetTabId
+            ? {
+                ...t,
+                terminalStatus: 'running',
+                terminalEntries: appendTerminalEntry(
+                  t.terminalEntries,
+                  'stdin',
+                  `${line}\n`
+                ),
+              }
+            : t
+        )
+      );
+      scheduleWaitForInputCheck(targetTabId);
+    },
+    [activeTab.id, scheduleWaitForInputCheck]
+  );
 
   const runFullAnalysis = async (
     targetTabId: string,
@@ -314,45 +464,29 @@ export default function WebEditorScreen() {
     }
   };
 
-  const handleRun = async () => {
-    setErrorBanner(null);
-    if (!code.trim()) {
-      showAlert('Empty Code', 'Please write or paste a program first.');
-      return;
-    }
-    if (programNeedsInput(code) && !stdin.trim()) {
-      updateTabById(activeTab.id, { execution: null });
-      setPendingAction('run');
-      setAwaitingInput(true);
-      return;
-    }
-    await executeWithStdin(stdin);
-  };
-
   const handleAnalyse = async () => {
     setErrorBanner(null);
     if (!code.trim()) {
       showAlert('Empty Code', 'Please write or paste a program first.');
       return;
     }
-    if (programNeedsInput(code) && !stdin.trim()) {
-      updateTabById(activeTab.id, { execution: null });
-      setPendingAction('analyse');
-      setAwaitingInput(true);
+    if (isRunning || isAnalysing) {
       return;
     }
-    await runFullAnalysis(activeTab.id, language, code, stdin);
-  };
-
-  const handleTerminalSubmit = async () => {
-    const action = pendingAction ?? 'run';
-    setAwaitingInput(false);
-    setPendingAction(null);
-    if (action === 'analyse') {
-      await runFullAnalysis(activeTab.id, language, code, stdin);
-    } else {
-      await executeWithStdin(stdin);
+    let effectiveStdin = stdin;
+    if (programNeedsInput(code) && !effectiveStdin.trim()) {
+      const prompted =
+        typeof window !== 'undefined'
+          ? window.prompt(
+              'This program reads from STDIN. Enter sample input for analysis (e.g. 10 20), or leave blank:',
+              ''
+            )
+          : '';
+      if (prompted === null) return;
+      effectiveStdin = prompted;
+      updateTabById(activeTab.id, { stdin: effectiveStdin });
     }
+    await runFullAnalysis(activeTab.id, language, code, effectiveStdin);
   };
 
   const handleUploadImage = async () => {
@@ -397,6 +531,8 @@ export default function WebEditorScreen() {
         stdin: '',
         lastRunStdin: '',
         execution: null,
+        terminalEntries: [],
+        terminalStatus: 'idle',
         analysis: null,
       };
       setTabs((prev) => [...prev, newTab]);
@@ -537,22 +673,37 @@ export default function WebEditorScreen() {
             </Text>
           </Pressable>
 
-          <Pressable
-            onPress={handleRun}
-            disabled={busy}
-            style={[
-              styles.secondaryBtn,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.primary,
-              },
-            ]}
-          >
-            <Ionicons name="play" size={15} color={colors.primary} />
-            <Text style={[styles.btnText, { color: colors.primary }]}>
-              {isRunning ? 'Running...' : 'Run'}
-            </Text>
-          </Pressable>
+          {isRunning ? (
+            <Pressable
+              onPress={handleStop}
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: '#450A0A',
+                  borderColor: '#EF4444',
+                },
+              ]}
+            >
+              <Ionicons name="stop" size={15} color="#FCA5A5" />
+              <Text style={[styles.btnText, { color: '#FCA5A5' }]}>Stop</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={handleRun}
+              disabled={busy}
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.primary,
+                  opacity: busy ? 0.55 : 1,
+                },
+              ]}
+            >
+              <Ionicons name="play" size={15} color={colors.primary} />
+              <Text style={[styles.btnText, { color: colors.primary }]}>Run</Text>
+            </Pressable>
+          )}
 
           <Pressable
             onPress={handleAnalyse}
@@ -693,8 +844,6 @@ export default function WebEditorScreen() {
               activeTabId={activeTab.id}
               onSelectTab={(id) => {
                 setActiveTabId(id);
-                setAwaitingInput(false);
-                setPendingAction(null);
               }}
               onAddTab={handleAddTab}
               onCloseTab={handleCloseTab}
@@ -714,25 +863,23 @@ export default function WebEditorScreen() {
 
             {!isFullscreen && (
               <WebTerminalPanel
-                stdin={stdin}
-                onChangeStdin={(val) =>
-                  updateTabById(activeTab.id, { stdin: val })
-                }
-                onSubmitInput={handleTerminalSubmit}
+                entries={terminalEntries}
+                status={terminalStatus}
+                execution={execution}
+                isBusyExternally={isAnalysing}
+                onRun={handleRun}
+                onStop={handleStop}
+                onSendInput={handleSendInput}
                 onClearOutput={() => {
+                  if (isRunning) return;
                   updateTabById(activeTab.id, {
                     stdin: '',
                     lastRunStdin: '',
                     execution: null,
+                    terminalEntries: [],
+                    terminalStatus: 'idle',
                   });
-                  setAwaitingInput(false);
-                  setPendingAction(null);
                 }}
-                execution={execution}
-                lastRunStdin={lastRunStdin}
-                isRunning={isRunning}
-                awaitingInput={awaitingInput}
-                promptLabel={extractPromptLabel(code)}
               />
             )}
           </View>

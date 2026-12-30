@@ -15,39 +15,13 @@ import { setPendingEditorDraft } from '@/services/editorDraftStore';
 import { useTheme } from '@/theme/ThemeContext';
 import { Radius, Spacing, Typography } from '@/theme/tokens';
 import { SupportedLanguage } from '@/types/analysis';
-
-interface Segment {
-  kind: 'text' | 'code';
-  language?: string;
-  content: string;
-}
-
-function parseMarkdownSegments(raw: string): Segment[] {
-  const regex = /```([a-zA-Z0-9+#_-]*)\n([\s\S]*?)```/g;
-  const segments: Segment[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(raw)) !== null) {
-    if (match.index > lastIndex) {
-      const textPart = raw.slice(lastIndex, match.index).trim();
-      if (textPart) segments.push({ kind: 'text', content: textPart });
-    }
-    segments.push({
-      kind: 'code',
-      language: (match[1] || 'text').toLowerCase(),
-      content: match[2].trimEnd(),
-    });
-    lastIndex = regex.lastIndex;
-  }
-
-  if (lastIndex < raw.length) {
-    const tail = raw.slice(lastIndex).trim();
-    if (tail) segments.push({ kind: 'text', content: tail });
-  }
-
-  return segments.length > 0 ? segments : [{ kind: 'text', content: raw }];
-}
+import {
+  humanizeLatex,
+  InlineSpan,
+  MarkdownBlock,
+  parseMarkdownBlocks,
+  parseMessageSegments,
+} from '@/utils/chatFormatter';
 
 function mapToSupportedLanguage(lang?: string): SupportedLanguage | null {
   if (!lang) return null;
@@ -82,7 +56,8 @@ interface ChatMessageBubbleProps {
 export function ChatMessageBubble({ role, content }: ChatMessageBubbleProps) {
   const { colors } = useTheme();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const segments = useMemo(() => parseMarkdownSegments(content), [content]);
+  const segments = useMemo(() => parseMessageSegments(content), [content]);
+  const readableFullContent = useMemo(() => humanizeLatex(content), [content]);
 
   const markCopied = (key: string) => {
     setCopiedKey(key);
@@ -108,6 +83,119 @@ export function ChatMessageBubble({ role, content }: ChatMessageBubbleProps) {
     );
   }
 
+  const renderInlineSpans = (spans: InlineSpan[], baseStyle?: object) =>
+    spans.map((span, sIdx) => {
+      if (span.kind === 'bold') {
+        return (
+          <Text key={`sp-${sIdx}`} style={[baseStyle, styles.boldText]}>
+            {span.text}
+          </Text>
+        );
+      }
+      if (span.kind === 'italic') {
+        return (
+          <Text key={`sp-${sIdx}`} style={[baseStyle, styles.italicText]}>
+            {span.text}
+          </Text>
+        );
+      }
+      if (span.kind === 'code') {
+        return (
+          <Text
+            key={`sp-${sIdx}`}
+            style={[
+              styles.inlineCode,
+              {
+                color: colors.primary,
+                backgroundColor: colors.primarySoft,
+                fontFamily: Typography.monoFont,
+              },
+            ]}
+          >
+            {` ${span.text} `}
+          </Text>
+        );
+      }
+      return (
+        <Text key={`sp-${sIdx}`} style={baseStyle}>
+          {span.text}
+        </Text>
+      );
+    });
+
+  const renderMarkdownBlock = (block: MarkdownBlock, bIdx: number) => {
+    const baseTextStyle = [Typography.body, { color: colors.textPrimary }];
+
+    if (block.kind === 'heading') {
+      const headingStyle =
+        block.level === 1
+          ? Typography.h1
+          : block.level === 2
+            ? Typography.h2
+            : styles.h3Text;
+      return (
+        <Text
+          key={`blk-${bIdx}`}
+          selectable
+          style={[headingStyle, { color: colors.textPrimary }]}
+        >
+          {renderInlineSpans(block.spans)}
+        </Text>
+      );
+    }
+
+    if (block.kind === 'bullet') {
+      return (
+        <View key={`blk-${bIdx}`} style={styles.listRow}>
+          <Text style={[Typography.body, styles.bulletMarker, { color: colors.primary }]}>
+            •
+          </Text>
+          <Text selectable style={[baseTextStyle, styles.listContent]}>
+            {renderInlineSpans(block.spans)}
+          </Text>
+        </View>
+      );
+    }
+
+    if (block.kind === 'numbered') {
+      return (
+        <View key={`blk-${bIdx}`} style={styles.listRow}>
+          <Text style={[Typography.body, styles.numberMarker, { color: colors.primary }]}>
+            {block.index}
+          </Text>
+          <Text selectable style={[baseTextStyle, styles.listContent]}>
+            {renderInlineSpans(block.spans)}
+          </Text>
+        </View>
+      );
+    }
+
+    if (block.kind === 'blockquote') {
+      return (
+        <View
+          key={`blk-${bIdx}`}
+          style={[
+            styles.blockquote,
+            {
+              borderLeftColor: colors.primary,
+              backgroundColor: colors.surfaceElevated,
+            },
+          ]}
+        >
+          <Text selectable style={[baseTextStyle, { color: colors.textSecondary }]}>
+            {renderInlineSpans(block.spans)}
+          </Text>
+        </View>
+      );
+    }
+
+    return (
+      <Text key={`blk-${bIdx}`} selectable style={baseTextStyle}>
+        {renderInlineSpans(block.spans)}
+      </Text>
+    );
+  };
+
   return (
     <View style={styles.assistantRow}>
       <View
@@ -118,14 +206,11 @@ export function ChatMessageBubble({ role, content }: ChatMessageBubbleProps) {
       >
         {segments.map((seg, idx) => {
           if (seg.kind === 'text') {
+            const blocks = parseMarkdownBlocks(seg.content);
             return (
-              <Text
-                key={`txt-${idx}`}
-                selectable
-                style={[Typography.body, { color: colors.textPrimary }]}
-              >
-                {seg.content}
-              </Text>
+              <View key={`txt-${idx}`} style={styles.proseContainer}>
+                {blocks.map((block, bIdx) => renderMarkdownBlock(block, bIdx))}
+              </View>
             );
           }
 
@@ -266,7 +351,7 @@ export function ChatMessageBubble({ role, content }: ChatMessageBubbleProps) {
         <View style={styles.footerActions}>
           <Pressable
             onPress={async () => {
-              await copyText(content);
+              await copyText(readableFullContent);
               markCopied('full');
             }}
             style={styles.miniAction}
@@ -292,7 +377,7 @@ export function ChatMessageBubble({ role, content }: ChatMessageBubbleProps) {
           </Pressable>
 
           <Pressable
-            onPress={() => shareText(content)}
+            onPress={() => shareText(readableFullContent)}
             style={styles.miniAction}
           >
             <Ionicons
@@ -329,6 +414,47 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     borderWidth: 1,
     gap: Spacing.md,
+  },
+  proseContainer: {
+    gap: Spacing.sm,
+  },
+  h3Text: {
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
+  },
+  boldText: {
+    fontWeight: '700',
+  },
+  italicText: {
+    fontStyle: 'italic',
+  },
+  inlineCode: {
+    fontSize: 13.5,
+    borderRadius: 4,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    paddingLeft: Spacing.xs,
+  },
+  bulletMarker: {
+    fontWeight: '700',
+    width: 14,
+  },
+  numberMarker: {
+    fontWeight: '700',
+    minWidth: 20,
+  },
+  listContent: {
+    flex: 1,
+  },
+  blockquote: {
+    borderLeftWidth: 3,
+    paddingLeft: Spacing.md,
+    paddingVertical: Spacing.xs,
+    borderRadius: Radius.sm,
   },
   codeCard: {
     borderRadius: Radius.md,
