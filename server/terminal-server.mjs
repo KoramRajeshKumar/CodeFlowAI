@@ -607,8 +607,13 @@ const isDirectRun =
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
-  const port = Number.parseInt(process.env.TERMINAL_SERVER_PORT || '8787', 10);
-  const host = process.env.TERMINAL_SERVER_HOST || '127.0.0.1';
+  const port = Number.parseInt(
+    process.env.PORT || process.env.TERMINAL_SERVER_PORT || '8787',
+    10
+  );
+  const host =
+    process.env.TERMINAL_SERVER_HOST ||
+    (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
   const server = createTerminalServer();
   server.listen(port, host, () => {
     console.log(

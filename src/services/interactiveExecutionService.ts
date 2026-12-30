@@ -44,13 +44,16 @@ export interface InteractiveExecutionSession {
   dispose: () => void;
 }
 
-export function getTerminalWsUrl(): string {
+export function getTerminalWsUrl(): string | null {
   const configured = process.env.EXPO_PUBLIC_TERMINAL_WS_URL?.trim();
   if (configured) return configured;
 
   if (typeof window !== 'undefined' && window.location?.hostname) {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.hostname}:8787`;
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return `ws://${host}:8787`;
+    }
+    return null;
   }
 
   return 'ws://localhost:8787';
@@ -80,6 +83,29 @@ export function startInteractiveExecution(
   callbacks: InteractiveExecutionCallbacks
 ): InteractiveExecutionSession {
   const wsUrl = getTerminalWsUrl();
+  if (!wsUrl) {
+    const msg =
+      'Interactive WebSocket server URL is not configured (EXPO_PUBLIC_TERMINAL_WS_URL).';
+    callbacks.onError(msg);
+    callbacks.onStatus('error');
+    callbacks.onExit(
+      { exitCode: null, executionTimeMs: null, timedOut: false, stopped: false },
+      {
+        stdout: '',
+        stderr: msg,
+        compileOutput: '',
+        exitCode: null,
+        executionTimeMs: null,
+        timedOut: false,
+        provider: 'interactive-ws',
+      }
+    );
+    return {
+      sendInput: () => false,
+      stop: () => {},
+      dispose: () => {},
+    };
+  }
   let ws: WebSocket | null = null;
   let closed = false;
   let exited = false;

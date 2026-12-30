@@ -22,6 +22,7 @@ import { consumePendingEditorDraft } from '@/services/editorDraftStore';
 import { executeCode } from '@/services/executionService';
 import {
   appendTerminalEntry,
+  getTerminalWsUrl,
   InteractiveExecutionSession,
   startInteractiveExecution,
   TerminalEntry,
@@ -274,7 +275,7 @@ export default function WebEditorScreen() {
     sessionRef.current?.stop();
   }, [clearWaitInputTimer]);
 
-  const handleRun = useCallback(() => {
+  const handleRun = useCallback(async () => {
     setErrorBanner(null);
     if (!code.trim()) {
       showAlert('Empty Code', 'Please write or paste a program first.');
@@ -287,6 +288,85 @@ export default function WebEditorScreen() {
     const targetTabId = activeTab.id;
     const targetLang = activeTab.language;
     const targetCode = activeTab.code;
+
+    const wsUrl = getTerminalWsUrl();
+    if (!wsUrl) {
+      if (programNeedsInput(targetCode)) {
+        updateTabById(targetTabId, {
+          terminalEntries: [
+            {
+              id: `sys-${Date.now()}`,
+              kind: 'system',
+              text:
+                'Interactive terminal server is not configured for this deployed site (EXPO_PUBLIC_TERMINAL_WS_URL is unset).\n' +
+                '• To run interactive scanf()/input() programs locally: run "npm run terminal-server" and "npm run web".\n' +
+                '• To enable interactive mode on Vercel: deploy server/terminal-server.mjs (using server/Dockerfile) to Railway/Render/Fly.io and set EXPO_PUBLIC_TERMINAL_WS_URL.',
+            },
+          ],
+          terminalStatus: 'error',
+          execution: null,
+        });
+        return;
+      }
+
+      // Fallback for non-interactive programs on deployed site without WS server
+      updateTabById(targetTabId, {
+        terminalEntries: [
+          {
+            id: `sys-${Date.now()}`,
+            kind: 'system',
+            text: 'Running in cloud batch sandbox (interactive WS server not configured)...',
+          },
+        ],
+        terminalStatus: 'running',
+        execution: null,
+      });
+      try {
+        const result = await executeCode(targetLang, targetCode, '');
+        const entries: TerminalEntry[] = [];
+        if (result.compileOutput) {
+          entries.push({
+            id: `ce-${Date.now()}`,
+            kind: 'compile_error',
+            text: result.compileOutput,
+          });
+        }
+        if (result.stderr) {
+          entries.push({
+            id: `err-${Date.now()}`,
+            kind: 'stderr',
+            text: result.stderr,
+          });
+        }
+        if (result.stdout) {
+          entries.push({
+            id: `out-${Date.now()}`,
+            kind: 'stdout',
+            text: result.stdout,
+          });
+        }
+        const hasErr =
+          Boolean(result.compileOutput) ||
+          Boolean(result.stderr) ||
+          result.timedOut ||
+          (result.exitCode !== null && result.exitCode !== 0);
+        updateTabById(targetTabId, {
+          terminalEntries: entries,
+          terminalStatus: hasErr ? 'error' : 'completed',
+          execution: result,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Execution failed.';
+        updateTabById(targetTabId, {
+          terminalEntries: [
+            { id: `sys-${Date.now()}`, kind: 'system', text: msg },
+          ],
+          terminalStatus: 'error',
+          execution: null,
+        });
+      }
+      return;
+    }
 
     recordedStdinRef.current = [];
     runningTabIdRef.current = targetTabId;
